@@ -89,7 +89,16 @@ app.use(limiter);
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// ── Health check ────────────────────────────────────────────────────
+// ── Health check & Root ─────────────────────────────────────────────
+app.get('/', (_req, res) => {
+  res.json({
+    service: 'smart-grant-backend',
+    status: 'online',
+    message: 'Smart Grant Platform API Gateway is running.',
+    healthCheck: '/api/health',
+  });
+});
+
 app.get('/api/health', (_req, res) => {
   res.json({
     data: {
