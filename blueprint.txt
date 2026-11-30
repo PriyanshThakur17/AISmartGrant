@@ -1,0 +1,295 @@
+﻿--- PAGE 1 ---
+Antigravity Blueprint  Local MongoDB + Local Files  No n8n
+Page 1
+ ANTIGRAVITY
+ 
+ Implementation Blueprint
+ AI-Powered Smart Grant & Project Approval Automation Platform
+ LOCAL-FIRST VERSION  MongoDB Compass  Local File Storage  No n8n
+ 
+DECISION
+IMPLEMENTATION
+Database
+Local MongoDB Community Server; use MongoDB Compass as the graphical interface to inspect/manage the database.
+File storage
+Local backend-managed uploads/ directory; metadata and relative storage key saved in MongoDB.
+Automation
+No n8n. Implement workflow orchestration directly in the Express backend using services and a simple event/job pattern.
+AI service
+FastAPI + TensorFlow/Keras + SHAP; local model artifacts.
+Frontend
+React + Vite + TypeScript; role-based dashboards.
+Deployment target
+Local development first; document future deployment requirements separately.
+This revision removes hosted database, cloud file storage, and n8n dependencies from the initial build. It prioritizes a fully
+testable local application.
+
+--- PAGE 2 ---
+Antigravity Blueprint  Local MongoDB + Local Files  No n8n
+Page 2
+1. Important terminology
+MongoDB Compass is not the database server. Compass is the desktop GUI used to connect to a MongoDB server.
+Install MongoDB Community Server locally and use Compass to browse collections and documents. The application
+connects to the local server using a URI such as mongodb://127.0.0.1:27017/smart_grant_platform.
+If MongoDB Community Server is not installed/running, Compass alone cannot serve as the application's database. Add
+clear installation and startup steps to README for the user's operating system.
+2. How to use this PDF
+ Open the repository in Antigravity and attach this PDF as context if attachments are supported.
+ Paste the Master Agent Prompt below. Tell the agent to edit the repository directly, not merely explain.
+ Have the agent implement phases in order, run tests, and maintain TASKS.md.
+Master Agent Prompt (copy/paste)
+Read this complete implementation blueprint before coding. Inspect the existing repository and preserve useful
+work. Build the AI-Powered Smart Grant & Project Approval Automation Platform directly in the repository,
+following every requirement in this PDF. Use local MongoDB Community Server, with MongoDB Compass only as the
+GUI for viewing and managing the database. Use local backend-managed file storage in an uploads/ directory. Do
+not use MongoDB Atlas, Cloudinary, n8n, or any cloud storage/workflow service. Replace n8n with explicit
+Express backend services for reviewer assignment, notification records, status transitions, and PDF generation.
+Work in phases, maintain TASKS.md, implement and test the whole working app rather than stopping at scaffolding.
+Use mock/local notification delivery when SMTP credentials are absent. Never hardcode secrets or claim unrun
+tests passed. Continue without asking for approval except for destructive actions, paid services, or a truly
+blocking ambiguity. At the end report exact setup/run/test commands, test results, changed modules, and
+remaining limitations. Minimize token use: no repeated explanations, no huge code pasted into chat, concise
+progress updates, and edit files directly.
+3. Updated architecture
+Layer
+Responsibility
+React frontend
+Applicant, reviewer and admin dashboards; forms; status timeline; AI score and explanation display.
+Express backend
+Authentication, role permissions, proposal APIs, file upload/download authorization, reviewer assignment, audit logs, PDF generation, notification records.
+Local MongoDB server
+Users, proposals, predictions, reviews, departments, notifications, document metadata, audit logs.
+Local file system
+Uploaded supporting documents stored under backend/uploads/ with generated non-guessable filenames.
+FastAPI AI service
+Model training/inference endpoints, input validation, saved model and preprocessing pipeline, SHAP explanations.
+Backend workflow services
+On submission: validate and save, call AI service, create prediction, assign reviewer or queue for admin, record notifications. On decision: save decision, create PDF, record notification.
+MongoDB Compass
+Developer GUI to inspect collections, documents, indexes and local database state. Not used by the app as its database engine.
+4. Repository layout
+/
+frontend/
+backend/
+src/
+routes/ controllers/ services/ middleware/ models/ validators/
+uploads/ # private local file storage; gitignored
+generated-reports/ # decision PDFs; gitignored if containing user data
+ai-service/
+app/ train.py tests/ artifacts/
+docs/
+docker-compose.yml # optional local MongoDB service
+.env.example
+.gitignore
+README.md
+TASKS.md
+5. Functional scope and roles
+Role
+Capabilities
+Applicant
+Register/login; create and edit drafts; submit structured proposal and files; see AI assessment/status; respond to requests for information; download final decision PDF.
+Reviewer
+See assigned proposals; inspect proposal, AI prediction and explanation; comment/request information; approve/reject with mandatory rationale; view decision history.
+
+--- PAGE 3 ---
+Antigravity Blueprint  Local MongoDB + Local Files  No n8n
+Page 3
+Role
+Capabilities
+Admin
+Manage users/roles/departments/reviewers; assign cases; see all proposals and analytics; inspect audit logs and system health.
+Proposal fields
+ Title, description, department/category, requested budget, duration, team size, team experience, expected ROI/impact,
+innovation score (1ΓÇô10), risk level, previous projects, optional grant type.
+ Validate required fields in both frontend and backend. Support draft and submitted states.
+ Allow only explicitly permitted file types and sizes; validate extension and MIME type, generate server-side filenames,
+prevent path traversal, and never trust client-provided paths.
+Status lifecycle
+DRAFT ΓåÆ SUBMITTED ΓåÆ AI_ASSESSED ΓåÆ ASSIGNED ΓåÆ UNDER_REVIEW ΓåÆ NEEDS_INFORMATION ΓåÆ
+UNDER_REVIEW ΓåÆ APPROVED or REJECTED. Centralize legal transitions in a backend service and write an audit event
+for each transition.
+AI scores are advisory only. Never automatically approve/reject from model outputs. Only authorized reviewers/admins can
+record a final decision.
+6. Core API routes
+Route
+Purpose/access
+GET /api/health
+Health status
+POST /api/auth/register
+Applicant registration; no self-selected privileged roles
+POST /api/auth/login
+Secure login
+GET /api/auth/me
+Current user/role
+GET /api/proposals
+Role-scoped list, pagination, filters
+POST /api/proposals
+Create draft
+GET /api/proposals/:id
+Read if authorized
+PATCH /api/proposals/:id
+Edit own draft or permitted admin fields
+POST /api/proposals/:id/submit
+Validate, save and invoke assessment/workflow services
+POST /api/proposals/:id/assign
+Admin assigns reviewer
+POST /api/proposals/:id/comments
+Comment or request information
+POST /api/proposals/:id/decision
+Reviewer/admin decision plus rationale
+POST /api/proposals/:id/documents
+Secure upload; authenticated and authorized
+GET /api/documents/:id/download
+Authorized file download; never expose uploads as a public static directory
+GET /api/proposals/:id/decision-pdf
+Download final decision PDF
+GET /api/admin/analytics
+Admin-only aggregate metrics
+Use consistent JSON responses: success { data, meta? }; error { error: { code, message, details? } }. Validate inputs and
+IDs. Enforce object-level permissions on every protected route.
+7. Database collections
+Collection
+Important fields
+users
+name, email unique, passwordHash, role, departmentId, isActive, createdAt
+proposals
+applicantId, title, description, structuredFeatures, category, budget, duration, teamSize, documentRefs[], status, assignedReviewerId, submittedAt
+predictions
+proposalId, modelVersion, approvalProbability, priority, predictedCategory, riskScore, explanation, createdAt
+reviews
+proposalId, reviewerId, comments, requestedInformation, decision, rationale, decidedAt
+departments
+name, description, reviewerIds[]
+
+--- PAGE 4 ---
+Antigravity Blueprint  Local MongoDB + Local Files  No n8n
+Page 4
+Collection
+Important fields
+notifications
+userId, proposalId, channel, type, deliveryStatus, createdAt
+documents
+proposalId, storageKey, originalName, mimeType, size, uploadedBy, createdAt
+auditLogs
+actorId, action, entityType, entityId, safeMetadata, timestamp
+Add indexes for applicantId, status, assignedReviewerId and submittedAt. Store only a relative storageKey and safe
+metadata in MongoDB; never store raw passwords, secrets, or unnecessary file contents.
+8. Local file storage rules
+ Store files under backend/uploads/ (or an environment-configured directory outside the public frontend build). Create
+directories safely at startup.
+ Generate random server-side filenames; retain original filename only as display metadata. Store relative storageKey,
+never an absolute machine path.
+ Enforce a configurable file-size limit and explicit allowed types (for example PDF, DOCX, JPG/PNG if needed). Verify
+MIME/signature where practical.
+ Never serve the uploads directory using public static hosting. Download through an authenticated route that checks
+proposal access.
+ Add uploads/ and generated-reports/ to .gitignore. Do not delete uploaded files on ordinary test cleanup without explicit
+test fixtures.
+ Explain that local files exist only on the machine/volume where the app runs and require backups. They are not
+automatically available on another computer or cloud deployment.
+9. ANN / AI service
+ Generate reproducible synthetic dataset of approximately 10,000 records; visibly label it synthetic and do not claim it
+reflects real funding decisions.
+ Inputs: budget, team size, experience, duration, expected ROI, innovation score, risk level, previous projects; encode
+categorical fields consistently.
+ Use deterministic train/validation/test splits. Fit imputers, encoders and scalers only on training data, then persist and
+reuse them for inference.
+ Model: shared Dense(64, ReLU) ΓåÆ Dropout ΓåÆ Dense(32, ReLU) ΓåÆ output heads: approval probability (sigmoid), priority,
+category (softmax), risk. Define targets and losses explicitly.
+ Use Adam, early stopping, checkpointing and learning-rate reduction. Save model as fundify.keras plus preprocessing
+artifacts and label mappings.
+ Evaluate suitable metrics for each output; report real measured results only. Synthetic rule-generated labels mean the
+model primarily learns those generated rules.
+ FastAPI endpoints: GET /health, GET /model-info, POST /predict. Validate with Pydantic and return model version plus
+synthetic-data caveat.
+ Use SHAP where supported by the chosen model and data. If unavailable, label any alternative explanation accurately; do
+not fabricate SHAP values.
+10. Replace n8n with backend services
+Do not install or call n8n. Implement these operations in ordinary backend modules/services with clear interfaces and tests:
+ proposalSubmissionService: validate and persist submission, request AI assessment, persist prediction, then queue or
+assign reviewer.
+ reviewerAssignmentService: choose an eligible reviewer based on department and workload; make assignment
+deterministic and auditable. If no eligible reviewer exists, leave it in an admin queue.
+ notificationService: create in-app notification records. Email is optional and should use SMTP only when configured;
+otherwise show a logged/mock delivery status.
+ decisionService: enforce permissions and status transitions, require rationale, save final decision and audit record.
+
+--- PAGE 5 ---
+Antigravity Blueprint  Local MongoDB + Local Files  No n8n
+Page 5
+ documentService: generate final decision PDF from persisted proposal, prediction, reviewer rationale and date.
+ Use a simple database-backed job collection or a small in-process task queue only if necessary. For the initial local build,
+synchronous service orchestration is acceptable; avoid introducing Redis or a separate queue unless required.
+ Make operations idempotent where retries are possible. A notification/PDF failure must never erase or reverse the saved
+reviewer decision.
+11. Frontend requirements
+ Professional, responsive academic/enterprise UI with consistent spacing, accessible contrast, loading/empty/error states
+and clear status badges.
+ Applicant: Dashboard, New Proposal, My Proposals, Notifications, Profile. Reviewer: Queue, Assigned Proposals, History.
+Admin: Overview, Proposals, Users/Reviewers, Departments, Analytics, Audit.
+ Proposal detail: status timeline, submitted fields, file list, AI outputs, explanation, comments and available actions.
+ Use wording such as 'AI-estimated approval probability' and 'Predicted risk'; avoid implying certainty.
+ Include form validation, confirmation before final decisions, pagination, search and filters.
+12. Security and reliability
+ Use a modern password hashing library, secure session/token strategy, environment variables and startup validation.
+ Enforce role and object-level authorization in backend routes; frontend route guards are not sufficient.
+ Use CORS allowlist, rate limits, secure headers, request size limits, safe errors and audit logs.
+ Prevent path traversal and filename collisions. Do not expose the uploads folder publicly.
+ Keep .env, uploads, generated reports, local database dumps and secrets out of Git.
+ Document local MongoDB backup/restore steps and the limitations of local-only file storage.
+13. Environment variables
+Variable
+Purpose
+MONGODB_URI
+Default mongodb://127.0.0.1:27017/smart_grant_platform
+JWT_SECRET
+Long random secret for local auth; never commit
+PORT
+Express port
+FRONTEND_ORIGIN
+Frontend dev URL allowed by CORS
+AI_SERVICE_URL
+FastAPI base URL
+UPLOAD_DIR
+Optional local file storage path
+MAX_UPLOAD_MB
+Upload size limit
+SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / EMAIL_FROM
+Optional outbound email; mock mode if absent
+14. Implementation phases and acceptance criteria
+Phase
+Deliverable / completion gate
+1 Foundation
+Inspect repo; TASKS.md; folders; scripts; .env.example; .gitignore; README. Local services start.
+2 Backend + DB
+Mongo models, auth, RBAC, proposal CRUD, status lifecycle, comments, audit, upload/download. Tests cover permissions.
+3 Frontend
+Three role dashboards and core applicant/reviewer/admin flows work against backend.
+4 AI
+Synthetic data generator, training/evaluation scripts, persisted preprocessing, FastAPI predict/health endpoints.
+5 Explainability
+Prediction explanation and caveats shown; no fabricated values.
+6 Backend workflow
+Reviewer assignment, in-app notifications, decision PDF and audit trail work without n8n.
+7 Hardening
+Tests, production builds, local DB setup instructions, backup notes, final end-to-end smoke test.
+End-to-end demo path
+
+--- PAGE 6 ---
+Antigravity Blueprint  Local MongoDB + Local Files  No n8n
+Page 6
+ Start local MongoDB server and connect Compass to verify the smart_grant_platform database.
+ Register applicant ΓåÆ create draft ΓåÆ upload local document ΓåÆ submit ΓåÆ AI prediction stored.
+ Admin assigns reviewer ΓåÆ reviewer reviews and requests information ΓåÆ applicant responds.
+ Reviewer approves/rejects with rationale ΓåÆ decision PDF generated ΓåÆ in-app notification recorded.
+ Verify applicant cannot access another applicant's proposal or download its documents.
+15. Testing and final report
+ Backend tests: authentication, role permissions, ownership, proposal validation, transitions, reviewer assignment, uploads
+and duplicate requests.
+ AI tests: preprocessing shape, finite outputs, saved-artifact loading, prediction schema and model version.
+ Frontend tests: role navigation, form errors, status timeline and error/empty states.
+ Run lint, type-check, unit/integration tests and production builds. Record actual output; never claim unrun checks passed.
+ Final response must include exact setup/run commands, local MongoDB installation/start instructions, test results,
+implemented features, and remaining manual tasks.
+END OF BLUEPRINT ΓÇö Local-first architecture; no Atlas, Cloudinary, or n8n.
+

@@ -1,0 +1,12 @@
+{
+  "dataset_type": "Synthetic (Reproducible rule-generated for verification)",
+  "samples_total": 10000,
+  "train_samples": 7000,
+  "test_samples": 1500,
+  "approval_mse": 0.0059,
+  "approval_roc_auc": 0.9323,
+  "priority_accuracy": 0.9033,
+  "category_accuracy": 1.0,
+  "risk_mse": 0.0004,
+  "model_version": "smart-grant-v1.0-ann"
+}

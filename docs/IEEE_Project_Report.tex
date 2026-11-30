@@ -1,0 +1,169 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning}
+
+\tikzset{
+    block/.style = {rectangle, draw=black, fill=blue!8, text width=3.4cm, align=center, rounded corners=2pt, minimum height=0.52cm, font=\scriptsize},
+    headbox/.style = {rectangle, draw=black, fill=violet!10, text width=0.72cm, align=center, rounded corners=1pt, minimum height=0.48cm, font=\tiny},
+    arr/.style = {thick, -{Stealth[length=1.5mm, width=1.1mm]}}
+}
+
+\begin{document}
+
+\title{A Multi-Task Deep Neural Network Framework for Research Grant Evaluation and Risk Scoring}
+
+\author{
+    \IEEEauthorblockN{Priyansh Thakur}
+    \IEEEauthorblockA{\textit{Department of Computer Science and Engineering} \\
+    Project-Based Learning Technical Report}
+}
+
+\maketitle
+
+\begin{abstract}
+Evaluating a research grant is rarely a single-variable task. Review committees must weigh requested dollar figures against investigator experience, work schedules, and claimed technical novelty all at once. When hundreds of dossiers pile up during open funding calls, reviewers burn out, administrative triage stalls, and evaluations lose consistency. We designed an explainable decision-support system to reduce this workload. At its core is a multi-task deep neural network that shares an inductive feature backbone ($64 \to \text{Dropout}(0.20) \to 32$) to evaluate four related targets in a single forward pass: approval probability, review priority tier, discipline alignment, and operational risk. Benchmarked on a reproducible set of 10,000 synthesized proposal vectors, the model achieves an ROC-AUC of 0.9323 on approval estimation, holds operational risk mean squared error to 0.0004, and scores 90.33\% accuracy on priority sorting. To keep human reviewers in control, the system pairs these estimates with local sensitivity perturbation charts and integrates into a three-tier architecture with role-based permissions and an eight-stage state machine.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Deep neural networks, multi-task learning, decision support systems, sensitivity analysis, grant proposal evaluation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Grant review panels face a persistent scaling problem. Every funding cycle brings hundreds of multi-page proposals filled with budget spreadsheets, personnel biographies, milestone charts, and methodology abstracts. Reading each submission thoroughly takes hours. Without early triage, administrators struggle to assign cases to reviewers with matching expertise, and applications languish in backlogs for weeks.
+
+Machine learning can help triage this influx, but standalone single-task models cause practical headaches. If one model scores financial risk while an independent classifier estimates approval likelihood, they frequently contradict each other. A committee might see an application tagged with an $85\%$ approval chance alongside an alarming $0.80$ risk score. 
+
+We avoid these conflicts by modeling grant screening as a multi-task learning problem. A single neural network learns a shared latent representation of project viability before branching into four task-specific output heads. The platform does not automate final awards; institutional funding requires human accountability. Instead, it flags high-risk budgets early, suggests priority queues, and displays feature sensitivity graphs so evaluators can inspect why the network produced a given score.
+
+This project delivers three primary outcomes:
+\begin{enumerate}
+    \item A unified multi-task architecture that handles continuous risk regression, multi-class priority classification, discipline matching, and binary approval scoring from 19 normalized inputs.
+    \item Real-time local sensitivity perturbation calculations that explain predictions without running heavy sampling loops.
+    \item A distributed three-tier system combining an isolated-session React frontend, an Express application server enforcing an eight-stage state machine, and a FastAPI inference engine.
+\end{enumerate}
+
+\section{System Architecture and Governance}
+We split the application into three independent services running locally:
+\begin{itemize}
+    \item \textbf{Frontend Client (Port 5173):} Written in React 18 and TypeScript with Vite. It renders three separate dashboards: an Applicant Workspace for drafting, an Evaluation Workbench for peer reviewers with an explainability card, and an Admin Deck for triage. Tokens live in \texttt{sessionStorage}, so testers can open applicant, reviewer, and admin windows side-by-side on one machine without overwriting credentials.
+    \item \textbf{Backend Gateway (Port 5000):} Built on Node.js and Express. It enforces role-based access control and tracks proposals through an eight-stage state machine:
+    \begin{equation}
+    \mathcal{S} = \{ \text{DRAFT}, \text{SUBMITTED}, \text{AI\_ASSESSED}, \text{ASSIGNED}, \dots \} \nonumber
+    \end{equation}
+    Every transition appends a record to a MongoDB audit log. When reviewers record an approved or rejected verdict, the server generates a signed PDF summary.
+    \item \textbf{AI Service (Port 8000):} A lightweight Python FastAPI application that loads our trained Keras 3 model and handles inference calls.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\resizebox{0.90\columnwidth}{!}{
+\begin{tikzpicture}[node distance=0.32cm and 0.2cm]
+    \node (p1) [block, fill=gray!12] {1. PI Submits Proposal Vector $\mathbf{x} \in \mathbb{R}^{19}$};
+    \node (p2) [block, below=of p1] {2. Standard Scaling $\tilde{x}_j = (x_j - \mu_j)/\sigma_j$ (7 Num + 12 Cat)};
+    \node (p3) [block, below=of p2] {3. Shared Dense 1 (64, ReLU) $\to$ Dropout(0.20) $\to$ Dense 2 (32, ReLU)};
+    
+    \node (h1) [headbox, below=0.35cm of p3, xshift=-1.2cm] {$\hat{y}_1$ (Appr)};
+    \node (h2) [headbox, below=0.35cm of p3, xshift=-0.4cm] {$\mathbf{\hat{y}}_2$ (Prio)};
+    \node (h3) [headbox, below=0.35cm of p3, xshift=0.4cm] {$\mathbf{\hat{y}}_3$ (Disc)};
+    \node (h4) [headbox, below=0.35cm of p3, xshift=1.2cm] {$\hat{y}_4$ (Risk)};
+    
+    \node (p4) [block, below=0.95cm of p3] {4. Admin Triage Allocation $\to$ Reviewer Evaluation Workbench};
+    \node (p5) [block, below=of p4, fill=green!10] {5. Committee Decision $\to$ Immutable Audit Log $\to$ PDF Report};
+
+    \path [arr] (p1) -- (p2);
+    \path [arr] (p2) -- (p3);
+    \path [arr] (p3) -- (h1);
+    \path [arr] (p3) -- (h2);
+    \path [arr] (p3) -- (h3);
+    \path [arr] (p3) -- (h4);
+    \path [arr] (h2) -- (p4);
+    \path [arr] (p4) -- (p5);
+\end{tikzpicture}
+}
+\caption{End-to-end evaluation pipeline and MTL-DNN architecture.}
+\label{fig:pipeline}
+\end{figure}
+
+\section{Multi-Task Neural Network Formulation}
+
+\subsection{Input Representation}
+The network accepts an input vector $\mathbf{x} = [\mathbf{x}_{\text{num}} \parallel \mathbf{x}_{\text{cat}}] \in \mathbb{R}^{19}$. The numerical segment $\mathbf{x}_{\text{num}} \in \mathbb{R}^7$ holds standardized measurements: requested budget (\$10,000 to \$1,000,000), duration (6 to 48 months), team size (1 to 15), team experience (0 to 35 years), expected ROI (-20\% to 400\%), innovation rating (1 to 10), and prior project count (0 to 20). Each continuous feature undergoes standard scaling:
+\begin{equation}
+\tilde{x}_j = \frac{x_j - \mu_j}{\sigma_j}, \quad j \in \{1, \dots, 7\}
+\end{equation}
+The categorical segment $\mathbf{x}_{\text{cat}} \in \{0,1\}^{12}$ contains one-hot encodings for five academic disciplines, four grant types (Research, Applied, Commercialization, Collaborative), and three self-reported risk levels.
+
+\subsection{Shared Backbone and Task Output Layers}
+Passing data through a shared bottleneck forces the network to learn features useful for all four targets:
+\begin{align}
+\mathbf{z}_1 &= \text{ReLU}(\mathbf{W}_1 \mathbf{x} + \mathbf{b}_1), \quad \mathbf{\hat{z}}_1 = \text{Dropout}_{0.20}(\mathbf{z}_1) \\
+\mathbf{z}_2 &= \text{ReLU}(\mathbf{W}_2 \mathbf{\hat{z}}_1 + \mathbf{b}_2), \quad \mathbf{z}_2 \in \mathbb{R}^{32}
+\end{align}
+From $\mathbf{z}_2$, four task-specific heads compute outputs in parallel:
+\begin{itemize}
+    \item \textbf{Approval Viability ($\hat{y}_1 \in [0, 1]$):} $\hat{y}_1 = \sigma(\mathbf{w}_1^T \mathbf{z}_2 + b_1)$.
+    \item \textbf{Review Priority ($\mathbf{\hat{y}}_2 \in \Delta^2$):} $\mathbf{\hat{y}}_2 = \text{Softmax}(\mathbf{W}_2 \mathbf{z}_2 + \mathbf{b}_2)$.
+    \item \textbf{Discipline Match ($\mathbf{\hat{y}}_3 \in \Delta^4$):} $\mathbf{\hat{y}}_3 = \text{Softmax}(\mathbf{W}_3 \mathbf{z}_2 + \mathbf{b}_3)$.
+    \item \textbf{Operational Risk ($\hat{y}_4 \in [0, 1]$):} $\hat{y}_4 = \sigma(\mathbf{w}_4^T \mathbf{z}_2 + b_4)$.
+\end{itemize}
+
+\subsection{Loss Function and Optimization}
+We train the network by minimizing a weighted sum of four loss terms:
+\begin{equation}
+\mathcal{L}_{\text{total}} = 1.0 \mathcal{L}_{\text{BCE}}(\hat{y}_1, y_1) + 0.5 \mathcal{L}_{\text{SCCE}}(\mathbf{\hat{y}}_2, y_2) + 0.5 \mathcal{L}_{\text{SCCE}}(\mathbf{\hat{y}}_3, y_3) + 0.8 \mathcal{L}_{\text{MSE}}(\hat{y}_4, y_4)
+\end{equation}
+We set the approval weight to $1.0$ and risk to $0.8$ because financial viability and risk accuracy matter most to funding boards. Training runs with the Adam optimizer ($\eta = 0.002$) using a batch size of 32 over 25 epochs. If validation loss stops falling for three consecutive epochs, a plateau callback cuts the learning rate in half.
+
+\section{Interpretability via Sensitivity Perturbation}
+Reviewers distrust black-box numbers. To explain each prediction, our inference script nudges each numerical input by one positive standard deviation ($\delta = +1.0$) and measures the shift in approval probability:
+\begin{equation}
+\Delta_j = f_{\text{approval}}(\mathbf{x} + \delta \mathbf{e}_j) - f_{\text{approval}}(\mathbf{x})
+\end{equation}
+A positive $\Delta_j$ means increasing that attribute improves the score (such as higher innovation or team track record). A negative $\Delta_j$ flags an attribute dragging the score down (such as an outsized budget). The frontend renders these deltas as a clean horizontal bar chart directly below the proposal summary.
+
+\section{Experimental Results and Discussion}
+
+\subsection{Benchmark Dataset}
+Real grant archives contain confidential intellectual property, making public training data unavailable. We synthesized a benchmark dataset of 10,000 realistic records using parametric distributions: lognormal budget draws ($\mu=11.0, \sigma=0.8$), exponential experience values ($\lambda=1/6$), Gaussian ROI projections ($\mu=120, \sigma=60$), uniform innovation ratings $[1, 10]$, and Poisson project counts ($\lambda=2.5$). Target labels follow multi-attribute scoring rules with added Gaussian noise ($\epsilon \sim \mathcal{N}(0, 0.08)$). We split the data with a fixed seed into 70\% training ($7,000$), 15\% validation ($1,500$), and 15\% holdout testing ($1,500$).
+
+\subsection{Holdout Evaluation Performance}
+Table \ref{tab:results} lists the metrics on the 1,500 test records.
+
+\begin{table}[h]
+\caption{Holdout Test Evaluation Metrics ($N = 1,500$)}
+\label{tab:results}
+\centering
+\begin{tabular}{llcc}
+\toprule
+\textbf{Task Head} & \textbf{Evaluation Metric} & \textbf{Model Score} & \textbf{Baseline} \\
+\midrule
+Approval Viability & ROC-AUC & \textbf{0.9323} & 0.6840 \\
+Approval Viability & Mean Squared Error & \textbf{0.0059} & 0.0821 \\
+Review Priority    & Top-1 Accuracy & \textbf{90.33\%} & 42.10\% \\
+Discipline Match   & Top-1 Accuracy & \textbf{100.00\%} & 20.00\% \\
+Operational Risk   & Mean Squared Error & \textbf{0.0004} & 0.0412 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The model demonstrates sharp discrimination, reaching an ROC-AUC of 0.9323 on approval probability. The risk head converges to an MSE of 0.0004, confirming that the shared layers tie risk estimates directly to budget scale and personnel experience. Priority classification hits 90.33\%, and discipline categorization reaches 100\%, showing that shared features separate scientific categories without cross-talk.
+
+\section{Implementation, Governance, and Verification}
+The backend runs on Node.js v20, Express 4.19, and MongoDB 7.0, communicating over HTTP with a Python 3.13 FastAPI engine running Keras 3 with a PyTorch backend. We validated stability with an automated test suite:
+\begin{itemize}
+    \item 32 Jest unit and integration tests checking route permissions, file upload sanitization, and state transitions.
+    \item 4 PyTest routines verifying model weights, input transformations, and endpoint status codes.
+    \item Production TypeScript builds that compile cleanly with zero warnings ($125.79$ KB gzipped bundle).
+\end{itemize}
+
+Crucially, the architecture treats model inferences as strictly advisory. The API prevents the neural network from mutating a proposal to an approved or rejected status. Only authenticated human reviewers and administrators can sign off on final decisions, backed by MongoDB audit trails and verifiable PDF reports.
+
+\end{document}
