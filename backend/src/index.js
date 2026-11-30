@@ -48,9 +48,19 @@ const app = express();
 app.use(helmet());
 
 // CORS
+const allowedOrigins = config.frontendOrigin
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: config.frontendOrigin,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error(`CORS origin ${origin} not allowed`));
+    },
     credentials: true,
   }),
 );
