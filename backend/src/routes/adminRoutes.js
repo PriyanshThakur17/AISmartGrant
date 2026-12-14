@@ -186,4 +186,70 @@ router.delete('/reviewers/:id', async (req, res) => {
   }
 });
 
+/**
+ * GET /api/admin/users
+ * Returns all platform users (applicants, reviewers, admins) for user management.
+ */
+router.get('/users', async (req, res) => {
+  try {
+    const users = await User.find()
+      .select('name email role isActive createdAt')
+      .sort({ role: 1, createdAt: -1 });
+    return success(res, { users });
+  } catch (err) {
+    console.error('Fetch users error:', err);
+    return error(res, 'INTERNAL_ERROR', 'Failed to fetch users.', 500);
+  }
+});
+
+/**
+ * DELETE /api/admin/users/:id
+ * Admin deletes a user (applicant or reviewer). Cleans up reviewer assignments or applicant proposals.
+ */
+router.delete('/users/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (req.user._id.toString() === id) {
+      return error(res, 'CANNOT_DELETE_SELF', 'You cannot delete your own active admin account.', 400);
+    }
+
+    const targetUser = await User.findById(id);
+    if (!targetUser) {
+      return error(res, 'NOT_FOUND', 'User not found.', 404);
+    }
+
+    if (targetUser.role === 'reviewer') {
+      await Proposal.updateMany(
+        { assignedReviewerId: id, status: { $in: ['ASSIGNED', 'UNDER_REVIEW', 'NEEDS_INFORMATION'] } },
+        { assignedReviewerId: null, status: 'AI_ASSESSED' }
+      );
+    } else if (targetUser.role === 'applicant') {
+      const userProposals = await Proposal.find({ applicantId: id }).select('_id');
+      const proposalIds = userProposals.map((p) => p._id);
+      if (proposalIds.length > 0) {
+        const Prediction = require('../models/Prediction');
+        const Review = require('../models/Review');
+        const Document = require('../models/Document');
+        const AuditLog = require('../models/AuditLog');
+        const Notification = require('../models/Notification');
+
+        await Promise.all([
+          Prediction.deleteMany({ proposalId: { $in: proposalIds } }),
+          Review.deleteMany({ proposalId: { $in: proposalIds } }),
+          Document.deleteMany({ proposalId: { $in: proposalIds } }),
+          AuditLog.deleteMany({ resourceId: { $in: proposalIds } }),
+          Notification.deleteMany({ proposalId: { $in: proposalIds } }),
+          Proposal.deleteMany({ _id: { $in: proposalIds } }),
+        ]);
+      }
+    }
+
+    await User.deleteOne({ _id: id });
+    return success(res, { message: `User "${targetUser.name}" (${targetUser.role}) deleted successfully.` });
+  } catch (err) {
+    console.error('Delete user error:', err);
+    return error(res, 'INTERNAL_ERROR', 'Failed to delete user.', 500);
+  }
+});
+
 module.exports = router;

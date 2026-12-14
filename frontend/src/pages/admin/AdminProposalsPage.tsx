@@ -17,8 +17,9 @@ export const AdminProposalsPage: React.FC = () => {
   const [selectedReviewerId, setSelectedReviewerId] = useState('');
   const [submittingAssign, setSubmittingAssign] = useState(false);
 
-  // Delete state
+  // Delete & filter state
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'WAITING' | 'APPROVED' | 'REJECTED'>('ALL');
 
   const fetchData = async () => {
     try {
@@ -104,6 +105,31 @@ export const AdminProposalsPage: React.FC = () => {
         </div>
       )}
 
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
+        {(['ALL', 'WAITING', 'APPROVED', 'REJECTED'] as const).map((tab) => {
+          const active = statusFilter === tab;
+          const label = tab === 'ALL' ? 'All Proposals' : tab === 'WAITING' ? 'Waiting / In Progress' : tab === 'APPROVED' ? 'Approved' : 'Rejected';
+          return (
+            <button
+              key={tab}
+              onClick={() => setStatusFilter(tab)}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '9999px',
+                border: active ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                backgroundColor: active ? '#eff6ff' : '#ffffff',
+                color: active ? '#1d4ed8' : '#475569',
+                fontSize: '0.82rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
+
       <div style={{ background: '#ffffff', borderRadius: '10px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
         {loading ? (
           <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>Loading proposals…</div>
@@ -121,7 +147,14 @@ export const AdminProposalsPage: React.FC = () => {
                 </tr>
               </thead>
             <tbody>
-              {proposals.map((p) => (
+              {proposals
+                .filter((p) => {
+                  if (statusFilter === 'APPROVED') return p.status === 'APPROVED';
+                  if (statusFilter === 'REJECTED') return p.status === 'REJECTED';
+                  if (statusFilter === 'WAITING') return !['APPROVED', 'REJECTED'].includes(p.status);
+                  return true;
+                })
+                .map((p) => (
                 <tr key={p._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={{ padding: '1rem 1.5rem', fontWeight: 600, color: '#0f172a' }}>{p.title}</td>
                   <td style={{ padding: '1rem 1rem', color: '#475569' }}>

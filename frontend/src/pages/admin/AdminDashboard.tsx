@@ -9,11 +9,18 @@ export const AdminDashboard: React.FC = () => {
   const { user } = useAuth();
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [reviewers, setReviewers] = useState<User[]>([]);
+  const [allUsers, setAllUsers] = useState<Array<User & { createdAt?: string }>>([]);
   const [selectedReviewers, setSelectedReviewers] = useState<Record<string, string>>({});
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState('');
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Filters & delete states
+  const [proposalFilter, setProposalFilter] = useState<'ALL' | 'WAITING' | 'APPROVED' | 'REJECTED'>('ALL');
+  const [deletingProposalId, setDeletingProposalId] = useState<string | null>(null);
+  const [userRoleFilter, setUserRoleFilter] = useState<'ALL' | 'applicant' | 'reviewer'>('ALL');
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
 
   // Add Reviewer modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -27,12 +34,14 @@ export const AdminDashboard: React.FC = () => {
   const fetchAnalytics = async () => {
     try {
       setLoading(true);
-      const [resAnalytics, resReviewers] = await Promise.all([
+      const [resAnalytics, resReviewers, resUsers] = await Promise.all([
         apiClient.get('/admin/analytics'),
         apiClient.get('/admin/reviewers'),
+        apiClient.get('/admin/users').catch(() => ({ data: { data: { users: [] } } })),
       ]);
       setData(resAnalytics.data.data);
       setReviewers(resReviewers.data.data.reviewers || []);
+      setAllUsers(resUsers.data.data?.users || []);
     } catch (err: any) {
       setErrorMsg(err.response?.data?.error?.message || 'Failed to fetch analytics.');
     } finally {
@@ -103,6 +112,45 @@ export const AdminDashboard: React.FC = () => {
       alert(err.response?.data?.error?.message || 'Failed to delete reviewer.');
     } finally {
       setDeletingRevId(null);
+    }
+  };
+
+  const handleDeleteProposal = async (proposalId: string, title: string) => {
+    if (!window.confirm(`Permanently delete proposal "${title}"?\n\nThis will remove its documents, AI assessment, peer reviews, and audit logs.`)) {
+      return;
+    }
+    try {
+      setDeletingProposalId(proposalId);
+      setActionSuccess('');
+      await apiClient.delete(`/proposals/${proposalId}`);
+      setActionSuccess(`Proposal "${title}" deleted successfully.`);
+      await fetchAnalytics();
+    } catch (err: any) {
+      alert(err.response?.data?.error?.message || 'Failed to delete proposal.');
+    } finally {
+      setDeletingProposalId(null);
+    }
+  };
+
+  const handleDeleteUser = async (target: User) => {
+    const extra = target.role === 'applicant'
+      ? 'All proposals and documents submitted by this applicant will also be removed.'
+      : target.role === 'reviewer'
+      ? 'Any active assigned proposals will be returned to the triage queue.'
+      : '';
+    if (!window.confirm(`Permanently delete ${target.role} "${target.name}" (${target.email})?\n\n${extra}`)) {
+      return;
+    }
+    try {
+      setDeletingUserId(target._id);
+      setActionSuccess('');
+      await apiClient.delete(`/admin/users/${target._id}`);
+      setActionSuccess(`User "${target.name}" (${target.role}) deleted.`);
+      await fetchAnalytics();
+    } catch (err: any) {
+      alert(err.response?.data?.error?.message || 'Failed to delete user.');
+    } finally {
+      setDeletingUserId(null);
     }
   };
 
@@ -492,77 +540,261 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Institutional Activity & Recent Submissions */}
-      <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
-        <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a', fontWeight: 700 }}>
-              Recent Proposal Submissions
-            </h3>
-            <p style={{ margin: '2px 0 0 0', color: '#64748b', fontSize: '0.82rem' }}>
-              Latest grant proposals submitted across all research departments
-            </p>
-          </div>
-          <Link to="/admin/proposals" style={{ color: '#2563eb', fontSize: '0.85rem', textDecoration: 'none', fontWeight: 600 }}>
-            Inspect Full Ledger ({totalProposals}) →
-          </Link>
-        </div>
+      {(() => {
+        const recentList = data?.recentProposals || [];
+        const filteredRecent = recentList.filter((p) => {
+          if (proposalFilter === 'APPROVED') return p.status === 'APPROVED';
+          if (proposalFilter === 'REJECTED') return p.status === 'REJECTED';
+          if (proposalFilter === 'WAITING') return !['APPROVED', 'REJECTED'].includes(p.status);
+          return true;
+        });
 
-        {data?.recentProposals && data.recentProposals.length > 0 ? (
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
-            <thead>
-              <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.78rem', textTransform: 'uppercase' }}>
-                <th style={{ padding: '0.75rem 1.5rem' }}>Title</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Applicant</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Budget</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Status</th>
-                <th style={{ padding: '0.75rem 1rem' }}>Date</th>
-                <th style={{ padding: '0.75rem 1.5rem', textAlign: 'right' }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.recentProposals.map((p) => (
-                <tr key={p._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '1rem 1.5rem', fontWeight: 600, color: '#0f172a' }}>
-                    <Link to={`/proposals/${p._id}`} style={{ textDecoration: 'none', color: '#0f172a' }}>
-                      {p.title}
-                    </Link>
-                  </td>
-                  <td style={{ padding: '1rem 1rem', color: '#475569' }}>
-                    {p.applicantId?.name || 'Applicant'}
-                  </td>
-                  <td style={{ padding: '1rem 1rem', color: '#0f172a', fontWeight: 600 }}>
-                    ${Number(p.budget || 0).toLocaleString()}
-                  </td>
-                  <td style={{ padding: '1rem 1rem' }}>
-                    <StatusBadge status={p.status} />
-                  </td>
-                  <td style={{ padding: '1rem 1rem', color: '#64748b', fontSize: '0.82rem' }}>
-                    {new Date(p.createdAt).toLocaleDateString()}
-                  </td>
-                  <td style={{ padding: '1rem 1.5rem', textAlign: 'right' }}>
-                    <Link
-                      to={`/proposals/${p._id}`}
-                      style={{
-                        padding: '6px 12px',
-                        backgroundColor: '#f1f5f9',
-                        borderRadius: '6px',
-                        textDecoration: 'none',
-                        color: '#334155',
-                        fontWeight: 600,
-                        fontSize: '0.8rem',
-                      }}
-                    >
-                      Inspect →
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>No recent proposals logged.</div>
-        )}
-      </div>
+        const filteredUsers = allUsers.filter((u) => {
+          if (userRoleFilter === 'ALL') return true;
+          return u.role === userRoleFilter;
+        });
+
+        return (
+          <>
+            <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,0.03)', marginBottom: '2rem' }}>
+              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a', fontWeight: 700 }}>
+                    Recent Proposal Submissions
+                  </h3>
+                  <p style={{ margin: '2px 0 0 0', color: '#64748b', fontSize: '0.82rem' }}>
+                    Filter by Waiting, Approved, or Rejected and inspect or delete proposals
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                  {(['ALL', 'WAITING', 'APPROVED', 'REJECTED'] as const).map((tab) => {
+                    const active = proposalFilter === tab;
+                    const label = tab === 'ALL' ? 'All' : tab === 'WAITING' ? 'Waiting' : tab === 'APPROVED' ? 'Approved' : 'Rejected';
+                    return (
+                      <button
+                        key={tab}
+                        onClick={() => setProposalFilter(tab)}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '9999px',
+                          border: active ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                          backgroundColor: active ? '#eff6ff' : '#ffffff',
+                          color: active ? '#1d4ed8' : '#475569',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  <Link to="/admin/proposals" style={{ color: '#2563eb', fontSize: '0.85rem', textDecoration: 'none', fontWeight: 600, marginLeft: '0.5rem' }}>
+                    Full Ledger ({totalProposals}) →
+                  </Link>
+                </div>
+              </div>
+
+              {filteredRecent.length > 0 ? (
+                <div className="custom-scrollbar" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
+                  <table style={{ width: '100%', minWidth: '820px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                    <thead>
+                      <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                        <th style={{ padding: '0.75rem 1.5rem' }}>Title</th>
+                        <th style={{ padding: '0.75rem 1rem' }}>Applicant</th>
+                        <th style={{ padding: '0.75rem 1rem' }}>Budget</th>
+                        <th style={{ padding: '0.75rem 1rem' }}>Status</th>
+                        <th style={{ padding: '0.75rem 1rem' }}>Date</th>
+                        <th style={{ padding: '0.75rem 1.5rem', textAlign: 'right' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredRecent.map((p) => (
+                        <tr key={p._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                          <td style={{ padding: '1rem 1.5rem', fontWeight: 600, color: '#0f172a' }}>
+                            <Link to={`/proposals/${p._id}`} style={{ textDecoration: 'none', color: '#0f172a' }}>
+                              {p.title}
+                            </Link>
+                          </td>
+                          <td style={{ padding: '1rem 1rem', color: '#475569', whiteSpace: 'nowrap' }}>
+                            {p.applicantId?.name || 'Applicant'}
+                          </td>
+                          <td style={{ padding: '1rem 1rem', color: '#0f172a', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                            ${Number(p.budget || 0).toLocaleString()}
+                          </td>
+                          <td style={{ padding: '1rem 1rem', whiteSpace: 'nowrap' }}>
+                            <StatusBadge status={p.status} />
+                          </td>
+                          <td style={{ padding: '1rem 1rem', color: '#64748b', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+                            {new Date(p.createdAt).toLocaleDateString()}
+                          </td>
+                          <td style={{ padding: '1rem 1.5rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center' }}>
+                              <Link
+                                to={`/proposals/${p._id}`}
+                                style={{
+                                  padding: '6px 12px',
+                                  backgroundColor: '#f1f5f9',
+                                  borderRadius: '6px',
+                                  textDecoration: 'none',
+                                  color: '#334155',
+                                  fontWeight: 600,
+                                  fontSize: '0.8rem',
+                                }}
+                              >
+                                Inspect →
+                              </Link>
+                              <button
+                                onClick={() => handleDeleteProposal(p._id, p.title)}
+                                disabled={deletingProposalId === p._id}
+                                style={{
+                                  padding: '6px 12px',
+                                  backgroundColor: '#fef2f2',
+                                  border: '1px solid #fecaca',
+                                  borderRadius: '6px',
+                                  color: '#dc2626',
+                                  fontSize: '0.8rem',
+                                  fontWeight: 600,
+                                  cursor: deletingProposalId === p._id ? 'not-allowed' : 'pointer',
+                                }}
+                              >
+                                {deletingProposalId === p._id ? 'Deleting…' : 'Delete'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>
+                  No proposals match the selected filter.
+                </div>
+              )}
+            </div>
+
+            {/* Platform Users & Reviewers Management */}
+            <div style={{ background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 2px 6px rgba(0,0,0,0.03)' }}>
+              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid #e2e8f0', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#0f172a', fontWeight: 700 }}>
+                    Platform Users & Reviewers ({filteredUsers.length})
+                  </h3>
+                  <p style={{ margin: '2px 0 0 0', color: '#64748b', fontSize: '0.82rem' }}>
+                    Manage registered applicants and peer reviewers across the portal
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {(['ALL', 'applicant', 'reviewer'] as const).map((roleTab) => {
+                    const active = userRoleFilter === roleTab;
+                    const label = roleTab === 'ALL' ? 'All Users' : roleTab === 'applicant' ? 'Applicants' : 'Reviewers';
+                    return (
+                      <button
+                        key={roleTab}
+                        onClick={() => setUserRoleFilter(roleTab)}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '9999px',
+                          border: active ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                          backgroundColor: active ? '#eff6ff' : '#ffffff',
+                          color: active ? '#1d4ed8' : '#475569',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {filteredUsers.length > 0 ? (
+                <div className="custom-scrollbar" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', width: '100%' }}>
+                  <table style={{ width: '100%', minWidth: '720px', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
+                    <thead>
+                      <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '0.78rem', textTransform: 'uppercase' }}>
+                        <th style={{ padding: '0.75rem 1.5rem' }}>Name</th>
+                        <th style={{ padding: '0.75rem 1rem' }}>Email</th>
+                        <th style={{ padding: '0.75rem 1rem' }}>Role</th>
+                        <th style={{ padding: '0.75rem 1rem' }}>Joined</th>
+                        <th style={{ padding: '0.75rem 1.5rem', textAlign: 'right' }}>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredUsers.map((u) => {
+                        const isSelf = u._id === user?._id;
+                        const roleBadgeStyle =
+                          u.role === 'admin'
+                            ? { bg: '#fef2f2', color: '#991b1b' }
+                            : u.role === 'reviewer'
+                            ? { bg: '#e0e7ff', color: '#3730a3' }
+                            : { bg: '#ecfdf5', color: '#065f46' };
+                        return (
+                          <tr key={u._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                            <td style={{ padding: '0.9rem 1.5rem', fontWeight: 600, color: '#0f172a' }}>
+                              {u.name} {isSelf && <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 500 }}>(You)</span>}
+                            </td>
+                            <td style={{ padding: '0.9rem 1rem', color: '#475569' }}>{u.email}</td>
+                            <td style={{ padding: '0.9rem 1rem' }}>
+                              <span
+                                style={{
+                                  padding: '3px 10px',
+                                  borderRadius: '9999px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 700,
+                                  textTransform: 'uppercase',
+                                  backgroundColor: roleBadgeStyle.bg,
+                                  color: roleBadgeStyle.color,
+                                }}
+                              >
+                                {u.role}
+                              </span>
+                            </td>
+                            <td style={{ padding: '0.9rem 1rem', color: '#64748b', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+                              {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
+                            </td>
+                            <td style={{ padding: '0.9rem 1.5rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                              {isSelf ? (
+                                <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Protected</span>
+                              ) : (
+                                <button
+                                  onClick={() => handleDeleteUser(u)}
+                                  disabled={deletingUserId === u._id}
+                                  style={{
+                                    padding: '6px 12px',
+                                    backgroundColor: '#fef2f2',
+                                    border: '1px solid #fecaca',
+                                    borderRadius: '6px',
+                                    color: '#dc2626',
+                                    fontSize: '0.8rem',
+                                    fontWeight: 600,
+                                    cursor: deletingUserId === u._id ? 'not-allowed' : 'pointer',
+                                  }}
+                                >
+                                  {deletingUserId === u._id ? 'Deleting…' : 'Delete User'}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div style={{ padding: '2.5rem', textAlign: 'center', color: '#64748b' }}>
+                  No users found in this category.
+                </div>
+              )}
+            </div>
+          </>
+        );
+      })()}
 
       {/* Add Reviewer Modal */}
       {showAddModal && (
