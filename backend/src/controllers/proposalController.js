@@ -383,6 +383,40 @@ const getDecisionPdf = async (req, res) => {
   }
 };
 
+/**
+ * DELETE /api/proposals/:id  (Admin only)
+ * Hard-deletes a proposal and all related documents, predictions, reviews, audit logs.
+ */
+const deleteProposal = async (req, res) => {
+  try {
+    const proposal = await Proposal.findById(req.params.id);
+    if (!proposal) return error(res, 'NOT_FOUND', 'Proposal not found.', 404);
+
+    const Prediction = require('../models/Prediction');
+    const Review     = require('../models/Review');
+    const Document   = require('../models/Document');
+    const AuditLog   = require('../models/AuditLog');
+    const Notification = require('../models/Notification');
+
+    await Promise.all([
+      Prediction.deleteMany({ proposalId: proposal._id }),
+      Review.deleteMany({ proposalId: proposal._id }),
+      Document.deleteMany({ proposalId: proposal._id }),
+      AuditLog.deleteMany({ resourceId: proposal._id }),
+      Notification.deleteMany({ proposalId: proposal._id }),
+    ]);
+
+    await proposal.deleteOne();
+
+    await logAudit(req.user._id, 'PROPOSAL_DELETED', 'Proposal', proposal._id, { title: proposal.title });
+
+    return success(res, { message: `Proposal "${proposal.title}" deleted successfully.` });
+  } catch (err) {
+    console.error('deleteProposal error:', err);
+    return error(res, 'INTERNAL_ERROR', 'Failed to delete proposal.', 500);
+  }
+};
+
 module.exports = {
   createProposal,
   getProposals,
@@ -395,4 +429,5 @@ module.exports = {
   getPrediction,
   getReview,
   getDecisionPdf,
+  deleteProposal,
 };

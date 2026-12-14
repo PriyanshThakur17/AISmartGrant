@@ -31,7 +31,7 @@ const requestAiPrediction = async (features) => {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(payload),
         },
-        timeout: 4000,
+        timeout: 65000,
       };
 
       const req = (url.protocol === 'https:' ? https : http).request(options, (res) => {

@@ -17,6 +17,9 @@ export const AdminProposalsPage: React.FC = () => {
   const [selectedReviewerId, setSelectedReviewerId] = useState('');
   const [submittingAssign, setSubmittingAssign] = useState(false);
 
+  // Delete state
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
   const fetchData = async () => {
     try {
       setLoading(true);
@@ -56,6 +59,24 @@ export const AdminProposalsPage: React.FC = () => {
       setErrorMsg(getErrorMessage(err, 'Failed to assign reviewer.'));
     } finally {
       setSubmittingAssign(false);
+    }
+  };
+
+  const handleDeleteProposal = async (proposal: Proposal) => {
+    const confirmed = window.confirm(
+      `⚠️ Permanently delete proposal "${proposal.title}"?\n\nThis will remove all associated documents, AI scores, reviews, and audit logs. This action cannot be undone.`
+    );
+    if (!confirmed) return;
+    setDeletingId(proposal._id);
+    setErrorMsg('');
+    try {
+      await apiClient.delete(`/proposals/${proposal._id}`);
+      setActionMsg(`Proposal "${proposal.title}" has been permanently deleted.`);
+      setProposals(prev => prev.filter(p => p._id !== proposal._id));
+    } catch (err: any) {
+      setErrorMsg(getErrorMessage(err, 'Failed to delete proposal.'));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -155,6 +176,22 @@ export const AdminProposalsPage: React.FC = () => {
                       >
                         Inspect
                       </Link>
+                      <button
+                        onClick={() => handleDeleteProposal(p)}
+                        disabled={deletingId === p._id}
+                        style={{
+                          padding: '6px 12px',
+                          backgroundColor: '#fef2f2',
+                          border: '1px solid #fecaca',
+                          borderRadius: '6px',
+                          color: '#dc2626',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          cursor: deletingId === p._id ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {deletingId === p._id ? 'Deleting…' : 'Delete'}
+                      </button>
                     </div>
                   </td>
                 </tr>

@@ -25,6 +25,7 @@ const {
   getPrediction,
   getReview,
   getDecisionPdf,
+  deleteProposal,
 } = require('../controllers/proposalController');
 
 // All proposal routes require authentication
@@ -50,5 +51,8 @@ router.post('/:id/submit', authorize('applicant', 'admin'), submitProposal);
 router.post('/:id/assign', authorize('admin'), assignReviewerValidation, validate, assignReviewer);
 router.post('/:id/comments', commentValidation, validate, addComment);
 router.post('/:id/decision', authorize('reviewer', 'admin'), decisionValidation, validate, makeDecision);
+
+// Admin: delete proposal
+router.delete('/:id', authorize('admin'), deleteProposal);
 
 module.exports = router;
